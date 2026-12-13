@@ -40,7 +40,7 @@ static class Config
     public static bool Protected(string rel)
     {
         string n = rel.Replace('\\', '/').ToLowerInvariant();
-        return n == "bugreport.cfg" || n.StartsWith("launcher/");
+        return n == "bugreport.cfg" || n.StartsWith("launcher/") || n.EndsWith(".old.exe") || n.EndsWith(".new");
     }
 }
 
@@ -449,8 +449,8 @@ class LauncherForm : Form
                 if (File.Exists(Path.Combine(dir, Config.GameExe)))
                 {
                     Ui(delegate { notes.Text = "Could not reach the update server, so the game starts without updating.\r\n\r\n" + e.Message; });
-                    SetStatus("Offline: starting the game as it is.");
-                    Thread.Sleep(2500);
+                    SetStatus("Offline: click Play to start the game as it is.");
+                    WaitForPlay();
                     LaunchGame();
                     return;
                 }
@@ -489,19 +489,24 @@ class LauncherForm : Form
             if (selfUpdate && runningAsLauncher && !Program.NoLaunch && RestartIntoNewLauncher()) return;
 
             SetProgress(1);
-            if (updated)
-            {
-                SetStatus("Updated to version " + m.Version + ". Starting the game...");
-                Ui(delegate { play.Enabled = true; });
-                for (int i = 0; i < 40 && !playClicked; i++) Thread.Sleep(100);
-            }
-            else SetStatus("Up to date (version " + m.Version + "). Starting the game...");
+            // cODY 2026-12-13: keep the patch notes on screen; the game starts only when the player clicks Play.
+            SetStatus(updated ? "Updated to version " + m.Version + ". Click Play when you're ready."
+                              : "Up to date (version " + m.Version + "). Click Play when you're ready.");
+            WaitForPlay();
             LaunchGame();
         }
         catch (Exception e)
         {
             Fail("Update failed: " + e.Message + "\r\n\r\nYour current files were left in place. Start the launcher again to retry.");
         }
+    }
+
+    void WaitForPlay()
+    {
+        if (Program.NoLaunch) return;
+        Ui(delegate { play.Enabled = true; play.Focus(); });
+        while (!playClicked) Thread.Sleep(100);
+        SetStatus("Starting the game...");
     }
 
     static FileEntry FindEntry(Manifest m, string path)
@@ -547,6 +552,7 @@ class LauncherForm : Form
             string oldSha;
             List<ChunkInfo> have = Cdc.Scan(target, out oldSha, delegate (long p) { SetProgress(total > 0 ? (double)p / total : 0); });
             foreach (ChunkInfo c in have) if (!local.ContainsKey(c.Sha)) local[c.Sha] = c;
+            if (oldSha == f.Sha) return; // already the right file (e.g. fresh zip install without launcher state)
         }
         // 2. download what is missing (into launcher/cache, kept gzipped, verified)
         string cache = Path.Combine(stateDir, "cache");
