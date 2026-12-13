@@ -65,10 +65,12 @@ def secret_scan(build):
 
 def published_chunks():
     """sha -> 'url<TAB>offset<TAB>gzlen' for every chunk the current public release already serves."""
-    url = f"https://github.com/{REPO}/releases/latest/download/manifest.txt"
+    # Ask the API for the latest tag (the /latest/download redirect can be cached for minutes after a publish).
     try:
+        tag = json.loads(gh("api", f"repos/{REPO}/releases/latest"))["tag_name"]
+        url = f"https://github.com/{REPO}/releases/download/{tag}/manifest.txt"
         text = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "duskreach-publish"}), timeout=60).read().decode()
-    except Exception as e:
+    except (Exception, SystemExit) as e:
         print("no earlier release manifest (" + str(e) + "): everything is new")
         return {}
     known = {}
