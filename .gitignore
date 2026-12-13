@@ -1,0 +1,6 @@
+*.exe
+*.log
+__pycache__/
+notes/
+branding/preview-round.png
+branding/icon-preview.png
