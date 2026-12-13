@@ -112,6 +112,30 @@ def build_kit():
     print("starter kit:", KIT_ZIP, round(os.path.getsize(KIT_ZIP) / 1048576, 1), "MB (share privately: it holds the webhook)")
 
 
+def changelog(version, notes, skip_tag=None, keep=4):
+    """Launcher changelog: this release plus the previous published ones, newest first (cODY: show up to 4)."""
+    rels = [r for page in json.loads(gh("api", "--paginate", "--slurp", f"repos/{REPO}/releases")) for r in page]
+    rels = [r for r in rels if not r.get("draft") and r["tag_name"] != skip_tag]
+    rels.sort(key=lambda r: r.get("published_at") or r["created_at"], reverse=True)
+    parts = [f"==== Version {version} ====\n\n{notes.strip()}\n"]
+    for r in rels[:keep - 1]:
+        day = (r.get("published_at") or r["created_at"])[:10]
+        parts.append(f"==== Version {r['tag_name'][1:]} ({day}) ====\n\n{(r.get('body') or '').strip()}\n")
+    return "\n\n".join(parts)
+
+
+def refresh_latest_notes():
+    """Rebuild notes.txt of the newest release with the changelog and re-upload it."""
+    rel = json.loads(gh("api", f"repos/{REPO}/releases/latest"))
+    tag = rel["tag_name"]
+    os.makedirs(STAGING, exist_ok=True)
+    p = os.path.join(STAGING, "notes.txt")
+    open(p, "w", encoding="utf-8", newline="\n").write(changelog(tag[1:], rel.get("body") or "", skip_tag=tag))
+    gh("release", "upload", tag, "--repo", REPO, "--clobber", p)
+    shutil.rmtree(STAGING, ignore_errors=True)
+    print("notes.txt of", tag, "now carries the changelog")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--notes", help="patch notes (markdown/plain text)")
@@ -119,9 +143,13 @@ def main():
     ap.add_argument("--title", default="")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--kit", action="store_true", help="only rebuild the friends starter zip")
+    ap.add_argument("--refresh-notes", action="store_true", help="rebuild the latest release notes.txt changelog")
     a = ap.parse_args()
     if a.kit:
         build_kit()
+        return
+    if a.refresh_notes:
+        refresh_latest_notes()
         return
     if not a.notes:
         raise SystemExit("--notes is required: every release carries a summary of the changes")
@@ -169,8 +197,10 @@ def main():
             out.append(line)
     man = os.path.join(STAGING, "manifest.txt")
     open(man, "w", encoding="utf-8", newline="\n").write("\n".join(out) + "\n")
+    body_txt = os.path.join(STAGING, "body.md")
+    open(body_txt, "w", encoding="utf-8", newline="\n").write(notes)
     notes_txt = os.path.join(STAGING, "notes.txt")
-    open(notes_txt, "w", encoding="utf-8", newline="\n").write(notes)
+    open(notes_txt, "w", encoding="utf-8", newline="\n").write(changelog(version, notes))
     new_files = sorted(os.path.join(STAGING, n) for n in os.listdir(STAGING) if n.startswith("pack-") and n.endswith(".bin"))
     up_mb = sum(os.path.getsize(f) for f in new_files) / 1048576
     print(f"game size {total / 1048576:.0f} MB | unchanged {reused / 1048576:.0f} MB | "
@@ -180,7 +210,7 @@ def main():
         return
 
     title = a.title or ("Duskreach " + version)
-    gh("release", "create", tag, "--repo", REPO, "--draft", "--title", title, "--notes-file", notes_txt)
+    gh("release", "create", tag, "--repo", REPO, "--draft", "--title", title, "--notes-file", body_txt)
     for i in range(0, len(new_files), 1):
         batch = new_files[i:i + 1]
         for attempt in range(4):

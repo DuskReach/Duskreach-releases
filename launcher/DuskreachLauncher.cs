@@ -460,7 +460,7 @@ class LauncherForm : Form
             string localVersion;
             Dictionary<string, string[]> st = LoadState(out localVersion);
             string shown = notesText.Replace("\r", "").Replace("\n", "\r\n");
-            Ui(delegate { notes.Text = "Version " + m.Version + "\r\n\r\n" + shown; });
+            Ui(delegate { notes.Text = shown.StartsWith("====") ? shown : "Version " + m.Version + "\r\n\r\n" + shown; });
 
             List<FileEntry> todo = new List<FileEntry>();
             foreach (FileEntry f in m.Files)
