@@ -485,7 +485,8 @@ class LauncherForm : Form
             }
             else if (localVersion != m.Version) SaveState(m);
 
-            if (selfUpdate && RestartIntoNewLauncher()) return;
+            bool runningAsLauncher = string.Equals(Path.GetFileName(Application.ExecutablePath), Config.LauncherExe, StringComparison.OrdinalIgnoreCase);
+            if (selfUpdate && runningAsLauncher && !Program.NoLaunch && RestartIntoNewLauncher()) return;
 
             SetProgress(1);
             if (updated)
@@ -511,6 +512,7 @@ class LauncherForm : Form
 
     void Fail(string msg)
     {
+        if (Program.NoLaunch) { try { Directory.CreateDirectory(stateDir); File.WriteAllText(Path.Combine(stateDir, "last-run.txt"), "FAIL " + msg + "\n"); } catch { } Ui(delegate { Close(); }); return; }
         SetStatus("Not started.");
         Ui(delegate
         {
@@ -761,6 +763,7 @@ class LauncherForm : Form
     void LaunchGame()
     {
         string exe = Path.Combine(dir, Config.GameExe);
+        if (Program.NoLaunch) { File.WriteAllText(Path.Combine(stateDir, "last-run.txt"), "OK " + DateTime.Now.ToString("s") + "\n"); Ui(delegate { Close(); }); return; }
         if (!File.Exists(exe)) { Fail("Duskreach.exe is missing. Start the launcher again to repair the install."); return; }
         Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = dir, UseShellExecute = false });
         Ui(delegate { Close(); });
@@ -769,10 +772,12 @@ class LauncherForm : Form
 
 static class Program
 {
+    public static bool NoLaunch; // --no-launch: update only, then exit (used for testing)
     [STAThread]
     static int Main(string[] args)
     {
         if (args.Length >= 3 && args[0] == "--make-manifest") return ReleaseTool.Run(args);
+        NoLaunch = Array.IndexOf(args, "--no-launch") >= 0;
         Application.EnableVisualStyles();
         Application.Run(new LauncherForm());
         return 0;
